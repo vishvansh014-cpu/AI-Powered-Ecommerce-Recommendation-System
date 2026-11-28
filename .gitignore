@@ -1,0 +1,25 @@
+# Dataset
+*.jsonl.gz
+*.csv
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Conda environments
+.conda/
+env/
+venv/
+
+# Model files
+*.pkl
+*.joblib
+
+# IDE
+.vscode/
+
+# Secrets
+.env
