@@ -1,206 +1,232 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, Link } from 'react-router';
-import { Search, Sparkles, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
-import { fetchSampleIds, getContentRecommendations } from '../services/api';
-import ProductCard from '../component/ProductCard';
+import React, { useEffect, useState } from "react";
+import {
+  analyzeSentiment,
+  fetchSampleUsers,
+  fetchUserRecommendations,
+} from "../services/api";
+import ProductCard from "../component/ProductCard";
 
 export default function HomePage() {
-  const navigate = useNavigate();
+  const [reviewText, setReviewText] = useState("");
+  const [sentimentResult, setSentimentResult] = useState(null);
+  const [loadingSentiment, setLoadingSentiment] = useState(false);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [featuredIds, setFeaturedIds] = useState([]);
-  const [recommendedProducts, setRecommendedProducts] = useState([]);
-  const [seedProductId, setSeedProductId] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [users, setUsers] = useState([]);
+  const [selectedUser, setSelectedUser] = useState("");
+  const [mode, setMode] = useState("hybrid");
+  const [history, setHistory] = useState([]);
+  const [recommendations, setRecommendations] = useState([]);
+  const [loadingRecs, setLoadingRecs] = useState(false);
 
   useEffect(() => {
-    let isMounted = true;
-
-    const loadHomeData = async () => {
-      setLoading(true);
-      setError('');
-      try {
-        // 1. Fetch real product IDs from your backend dataset
-        const sampleData = await fetchSampleIds();
-        const productIds = sampleData.sample_product_ids || [];
-
-        if (!isMounted) return;
-        setFeaturedIds(productIds);
-
-        // 2. Fetch real content-based recommendations for the first featured product
-        if (productIds.length > 0) {
-          const firstId = productIds[0];
-          setSeedProductId(firstId);
-          const recData = await getContentRecommendations(firstId, 4);
-          if (isMounted) {
-            setRecommendedProducts(recData.recommendations || []);
-          }
+    fetchSampleUsers()
+      .then((data) => {
+        if (data.users?.length) {
+          setUsers(data.users);
+          setSelectedUser(data.users[0]);
         }
-      } catch (err) {
-        if (isMounted) {
-          setError(
-            err.response?.data?.error ||
-              'Could not connect to Flask backend at http://127.0.0.1:5000. Make sure app.py is running.'
-          );
-        }
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-
-    loadHomeData();
-    return () => {
-      isMounted = false;
-    };
+      })
+      .catch(console.error);
   }, []);
 
-  const handleSearch = (e) => {
+  useEffect(() => {
+    if (!selectedUser) return;
+    setLoadingRecs(true);
+    fetchUserRecommendations(selectedUser, mode, 8)
+      .then((data) => {
+        setHistory(data.history || []);
+        setRecommendations(data.recommendations || []);
+      })
+      .catch(console.error)
+      .finally(() => setLoadingRecs(false));
+  }, [selectedUser, mode]);
+
+  const handleSentimentSubmit = async (e) => {
     e.preventDefault();
-    const trimmed = searchQuery.trim();
-    if (!trimmed) return;
-    navigate(`/products/${encodeURIComponent(trimmed)}`);
+    if (!reviewText.trim()) return;
+    setLoadingSentiment(true);
+    try {
+      const res = await analyzeSentiment(reviewText);
+      setSentimentResult(res);
+    } finally {
+      setLoadingSentiment(false);
+    }
   };
 
+  const badgeColor =
+    sentimentResult?.sentiment === "Positive"
+      ? "#16a34a"
+      : sentimentResult?.sentiment === "Negative"
+      ? "#dc2626"
+      : "#d97706";
+
   return (
-    <div className="space-y-12 pb-16">
-      {/* HERO & SEARCH SECTION */}
-      <section className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white py-16 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-4xl mx-auto text-center space-y-6">
-          <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
-            <Sparkles className="w-3.5 h-3.5" />
-            Powered by TF-IDF, Cosine Similarity, KNN & Logistic Regression
-          </span>
-
-          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
-            Smarter Product Discovery with Real-Time Machine Learning
-          </h1>
-
-          <p className="text-slate-300 text-base sm:text-lg max-w-2xl mx-auto">
-            Search any catalog Product ID to inspect item details, explore content-based and
-            collaborative recommendations, or analyze customer review sentiment.
-          </p>
-
-          {/* Product Search Bar */}
-          <form
-            onSubmit={handleSearch}
-            className="max-w-xl mx-auto flex flex-col sm:flex-row gap-3 pt-2"
+    <div style={{ maxWidth: "1150px", margin: "0 auto", padding: "24px" }}>
+      <section style={styles.panel}>
+        <h2 style={{ marginTop: 0 }}>1. Live Review Sentiment Analyzer</h2>
+        <form
+          onSubmit={handleSentimentSubmit}
+          style={{ display: "flex", gap: "10px" }}
+        >
+          <input
+            type="text"
+            value={reviewText}
+            onChange={(e) => setReviewText(e.target.value)}
+            placeholder="Type a product review (e.g., 'The blender motor burned out after one week')..."
+            style={styles.input}
+          />
+          <button
+            type="submit"
+            style={styles.primaryBtn}
+            disabled={loadingSentiment}
           >
-            <div className="relative flex-1">
-              <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Enter Product ID (e.g., 0615638309)..."
-                className="w-full pl-11 pr-4 py-3.5 rounded-xl bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-white transition-colors cursor-pointer"
-            >
-              Search Product
-            </button>
-          </form>
+            {loadingSentiment ? "Analyzing..." : "Predict Sentiment"}
+          </button>
+        </form>
 
-          {/* Quick Sample ID Chips */}
-          {featuredIds.length > 0 && (
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-300 pt-1">
-              <span>Try sample IDs:</span>
-              {featuredIds.slice(0, 4).map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => navigate(`/products/${encodeURIComponent(id)}`)}
-                  className="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 font-mono text-indigo-200 transition-colors cursor-pointer"
-                >
-                  {id}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        {sentimentResult && (
+          <div style={styles.resultBar}>
+            <span style={{ ...styles.pill, background: badgeColor }}>
+              {sentimentResult.sentiment} (
+              {(sentimentResult.confidence * 100).toFixed(1)}%)
+            </span>
+            <span style={{ color: "#475569", fontSize: "13px" }}>
+              Processed tokens: <code>{sentimentResult.cleaned_text}</code>
+            </span>
+          </div>
+        )}
       </section>
 
-      {/* MAIN CONTENT CONTAINER */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
-        {/* ERROR BANNER */}
-        {error && (
-          <div className="flex items-start gap-3 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold">Backend Connection Error</p>
-              <p className="text-sm">{error}</p>
-            </div>
+      <section style={styles.panel}>
+        <h2 style={{ marginTop: 0 }}>2. Personalized Product Recommendations</h2>
+        <div style={styles.controls}>
+          <div>
+            <label style={styles.label}>Select User ID:</label>
+            <select
+              value={selectedUser}
+              onChange={(e) => setSelectedUser(e.target.value)}
+              style={styles.select}
+            >
+              {users.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label style={styles.label}>Algorithm Mode:</label>
+            <select
+              value={mode}
+              onChange={(e) => setMode(e.target.value)}
+              style={styles.select}
+            >
+              <option value="hybrid">Hybrid (Content + Collaborative)</option>
+              <option value="content">Content-Based (TF-IDF)</option>
+              <option value="collaborative">
+                Collaborative Filtering (KNN)
+              </option>
+            </select>
+          </div>
+        </div>
+
+        {history.length > 0 && (
+          <div style={{ marginBottom: "20px" }}>
+            <h4>User's Past Purchases ({history.length}):</h4>
+            <ul
+              style={{
+                margin: 0,
+                paddingLeft: "20px",
+                color: "#334155",
+                fontSize: "14px",
+              }}
+            >
+              {history.map((item) => (
+                <li key={item.parent_asin}>
+                  {item.title} (Avg Rating: {item.average_rating})
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 
-        {/* LOADING SPINNER */}
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-16 text-slate-500">
-            <Loader2 className="w-8 h-8 animate-spin text-indigo-600 mb-3" />
-            <p className="text-sm font-medium">Fetching real products and ML recommendations...</p>
-          </div>
+        <h4>Recommended For You:</h4>
+        {loadingRecs ? (
+          <p>Generating recommendations...</p>
+        ) : recommendations.length === 0 ? (
+          <p>No recommendations found for this user/mode combination.</p>
         ) : (
-          <>
-            {/* FEATURED PRODUCTS SECTION */}
-            <section className="space-y-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-2xl font-bold text-slate-900">Featured Catalog Products</h2>
-                  <p className="text-sm text-slate-500">
-                    Real items loaded directly from your trained dataset
-                  </p>
-                </div>
-                <Link
-                  to="/products"
-                  className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 hover:text-indigo-700"
-                >
-                  Browse All <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                {featuredIds.slice(0, 4).map((id) => (
-                  <ProductCard key={id} product={{ product_id: id }} />
-                ))}
-              </div>
-            </section>
-
-            {/* RECOMMENDED PRODUCTS SECTION */}
-            <section className="space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-2xl font-bold text-slate-900">
-                    Recommended Products (Content-Based)
-                  </h2>
-                  <p className="text-sm text-slate-500">
-                    Top TF-IDF + Cosine Similarity matches for{' '}
-                    <span className="font-mono font-semibold text-slate-700">{seedProductId}</span>
-                  </p>
-                </div>
-                <Link
-                  to="/personalized"
-                  className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 hover:text-indigo-700"
-                >
-                  Try Personalized Hybrid <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                {recommendedProducts.map((item) => (
-                  <ProductCard
-                    key={item.product_id}
-                    product={item}
-                    badgeLabel="Similarity"
-                  />
-                ))}
-              </div>
-            </section>
-          </>
+          <div style={styles.grid}>
+            {recommendations.map((rec) => (
+              <ProductCard key={rec.parent_asin} product={rec} />
+            ))}
+          </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
+
+const styles = {
+  panel: {
+    background: "#f8fafc",
+    border: "1px solid #e2e8f0",
+    borderRadius: "12px",
+    padding: "20px",
+    marginBottom: "24px",
+  },
+  input: {
+    flex: 1,
+    padding: "10px 14px",
+    borderRadius: "6px",
+    border: "1px solid #cbd5e1",
+    fontSize: "14px",
+  },
+  primaryBtn: {
+    padding: "10px 18px",
+    background: "#2563eb",
+    color: "#fff",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+    fontWeight: "600",
+  },
+  resultBar: {
+    marginTop: "14px",
+    display: "flex",
+    alignItems: "center",
+    gap: "14px",
+  },
+  pill: {
+    color: "#fff",
+    padding: "5px 12px",
+    borderRadius: "999px",
+    fontWeight: "700",
+    fontSize: "13px",
+  },
+  controls: {
+    display: "flex",
+    gap: "20px",
+    flexWrap: "wrap",
+    marginBottom: "18px",
+  },
+  label: {
+    display: "block",
+    fontSize: "13px",
+    fontWeight: "600",
+    marginBottom: "4px",
+    color: "#334155",
+  },
+  select: {
+    padding: "8px 12px",
+    borderRadius: "6px",
+    border: "1px solid #cbd5e1",
+    minWidth: "240px",
+  },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
+    gap: "16px",
+  },
+};
