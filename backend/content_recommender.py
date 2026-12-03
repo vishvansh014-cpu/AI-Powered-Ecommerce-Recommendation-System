@@ -125,3 +125,15 @@ if __name__ == "__main__":
         for rank, rec in enumerate(result["recommendations"], start=1):
             title = rec.get("title") or rec.get("product_name") or rec.get("name") or "No title column"
             print(f"{rank}. ID: {rec['product_id']} | Score: {rec['similarity_score']} | Info: {title}")
+
+
+# Inside backend/content_recommender.py (and hybrid_recommender.py / main.py)
+from model_loader import get_product_details
+
+def format_recommendations(asin_score_pairs):
+    results = []
+    for asin, score in asin_score_pairs:
+        item = get_product_details(asin)
+        item["similarity"] = round(float(score), 3)
+        results.append(item)
+    return results

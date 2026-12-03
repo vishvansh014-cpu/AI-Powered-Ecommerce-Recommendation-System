@@ -61,3 +61,43 @@ if __name__ == "__main__":
         print("Loaded keys:", list(loaded_models.keys()))
     except Exception as error:
         print(f"Error loading models: {error}")
+
+
+
+# Add this inside backend/model_loader.py
+import pandas as pd
+import os
+
+# Adjust path if your dataset is inside ../saved_models or root
+DATA_PATH = os.path.join(os.path.dirname(__file__), "..", "Home_and_Kitchen.csv")
+
+def load_product_metadata():
+    df = pd.read_csv(DATA_PATH)
+    # Drop duplicate ASINs so lookup is fast O(1)
+    df = df.drop_duplicates(subset=["asin"]).fillna("")
+    
+    metadata = {}
+    for _, row in df.iterrows():
+        asin = str(row["asin"]).strip()
+        metadata[asin] = {
+            "product_id": asin,
+            "title": row.get("title") or row.get("product_title") or f"Catalog Item ({asin})",
+            "brand": row.get("brand", "Home & Kitchen"),
+            "category": row.get("category") or row.get("main_cat", "General"),
+            "price": row.get("price", ""),
+            "image_url": row.get("imageURLHighRes") or row.get("imUrl") or row.get("image", "")
+        }
+    return metadata
+
+PRODUCT_METADATA = load_product_metadata()
+
+def get_product_details(asin: str):
+    asin = str(asin).strip()
+    return PRODUCT_METADATA.get(asin, {
+        "product_id": asin,
+        "title": f"Catalog Item ({asin})",
+        "brand": "Unknown",
+        "category": "Home & Kitchen",
+        "price": "",
+        "image_url": ""
+    })
