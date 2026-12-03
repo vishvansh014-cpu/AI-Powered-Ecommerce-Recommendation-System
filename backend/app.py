@@ -1,155 +1,112 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-
-from model_loader import load_all_models
+from model_loader import store
 from sentiment import predict_sentiment
-from content_recommender import get_content_recommendations, get_product_details
-from collaborative_recommender import get_collaborative_recommendations
-from hybrid_recommender import get_hybrid_recommendations
+from content_recommender import (
+    recommend_similar_products,
+    recommend_content_for_user,
+)
+from collaborative_recommender import recommend_collaborative_for_user
+from hybrid_recommender import recommend_hybrid_for_user
 
-# 1. INITIALIZE THE FLASK APP
 app = Flask(__name__)
-
-# Allow frontend apps (React, HTML/JS, etc.) on other ports to call this API
 CORS(app)
 
-# 2. LOAD ALL TRAINED MODELS ONCE AT STARTUP
-print("Starting Flask server and loading ML models into memory...")
-MODELS = load_all_models()
+# Load all ML artifacts immediately on startup
+artifacts = store.load_all()
 
 
-# 3. HEALTH CHECK & SAMPLE IDs ROUTE (GET)
-@app.route("/", methods=["GET"])
-def home():
-    """Confirms the server is running and lists available API endpoints."""
+@app.route("/api/health", methods=["GET"])
+def health():
     return jsonify({
-        "status": "online",
-        "message": "AI-Powered E-Commerce Recommendation & Sentiment API is running.",
-        "endpoints": {
-            "GET /": "API health check and endpoint list",
-            "GET /api/sample-ids": "Fetch a valid sample user_id and product_id for testing",
-            "GET /api/product/<product_id>": "Fetch metadata for a single product_id",
-            "POST /api/sentiment": "Predict review sentiment (JSON body: {'review': '...'})",
-            "GET /api/recommend/content/<product_id>": "Content-based recommendations (?top_n=5)",
-            "GET /api/recommend/collaborative/<user_id>": "Collaborative filtering recommendations (?top_n=5)",
-            "POST /api/recommend/hybrid": "Hybrid recommendations (JSON body: {'user_id': '...', 'product_id': '...', 'top_n': 5, 'cf_weight': 0.5})",
-        }
+        "status": "ok",
+        "models_loaded": store.loaded,
+        "total_products": len(artifacts["content_product_ids"]),
+        "total_users": len(artifacts["user_history"]),
     })
 
 
-@app.route("/api/sample-ids", methods=["GET"])
-def sample_ids():
-    """Returns a few real user_ids and product_ids from your dataset so you can test easily."""
-    sample_products = [str(pid) for pid in list(MODELS["content_product_ids"])[:5]]
+@app.route("/api/sample-users", methods=["GET"])
+def sample_users():
+    active = [
+        uid for uid, items in artifacts["user_history"].items()
+        if len(items) >= 2
+    ][:30]
+    return jsonify({"users": active})
 
-    user_map = MODELS["user_map"]
-    if isinstance(user_map, dict):
-        first_key = next(iter(user_map))
-        if isinstance(first_key, int):
-            sample_users = [str(user_map[k]) for k in list(user_map.keys())[:5]]
-        else:
-            sample_users = [str(k) for k in list(user_map.keys())[:5]]
+
+@app.route("/api/products", methods=["GET"])
+def get_products():
+    query = request.args.get("q", "").strip().lower()
+    limit = int(request.args.get("limit", 24))
+    df = artifacts["train_products"]
+
+    if query:
+        filtered = df[df["title"].str.lower().str.contains(query, na=False)]
     else:
-        sample_users = [str(uid) for uid in list(user_map)[:5]]
+        filtered = df.sort_values(
+            by=["total_users", "average_rating"], ascending=False
+        )
+
+    items = []
+    for _, row in filtered.head(limit).iterrows():
+        items.append({
+            "parent_asin": str(row["parent_asin"]),
+            "title": str(row["title"]),
+            "average_rating": round(float(row["average_rating"]), 2),
+            "total_users": int(row["total_users"]),
+        })
+    return jsonify({"products": items})
+
+
+@app.route("/api/sentiment", methods=["POST"])
+def sentiment_endpoint():
+    data = request.get_json(silent=True) or {}
+    text = data.get("text", "").strip()
+    if not text:
+        return jsonify({"error": "Review text is required"}), 400
+    return jsonify(predict_sentiment(text))
+
+
+@app.route("/api/recommend/user/<user_id>", methods=["GET"])
+def recommend_user(user_id):
+    mode = request.args.get("mode", "hybrid").lower()
+    top_n = int(request.args.get("top_n", 8))
+
+    if mode == "content":
+        recs = recommend_content_for_user(user_id, top_n=top_n)
+    elif mode == "collaborative":
+        recs = recommend_collaborative_for_user(user_id, top_n=top_n)
+    else:
+        recs = recommend_hybrid_for_user(user_id, top_n=top_n)
+
+    history_ids = artifacts["user_history"].get(user_id, [])
+    lookup = artifacts["product_lookup"]
+    history = [
+        {
+            "parent_asin": pid,
+            "title": lookup.get(pid, {}).get("title", "Unknown Product"),
+            "average_rating": round(
+                float(lookup.get(pid, {}).get("average_rating", 0.0)), 2
+            ),
+        }
+        for pid in history_ids
+    ]
 
     return jsonify({
-        "sample_product_ids": sample_products,
-        "sample_user_ids": sample_users,
+        "user_id": user_id,
+        "mode": mode,
+        "history": history,
+        "recommendations": recs,
     })
 
 
-# 3B. SINGLE PRODUCT DETAILS ENDPOINT (GET)
-@app.route("/api/product/<product_id>", methods=["GET"])
-def product_details_route(product_id):
-    """Returns metadata (title, brand, category, price, rating, image) for a product_id."""
-    details = get_product_details(product_id)
-
-    if not details or "error" in details:
-        return jsonify({"error": f"Product ID '{product_id}' not found in catalog."}), 404
-
-    return jsonify({
-        "product_id": str(product_id),
-        **details
-    }), 200
+@app.route("/api/recommend/product/<product_id>", methods=["GET"])
+def recommend_product(product_id):
+    top_n = int(request.args.get("top_n", 6))
+    recs = recommend_similar_products(product_id, top_n=top_n)
+    return jsonify({"product_id": product_id, "recommendations": recs})
 
 
-# 4. SENTIMENT ANALYSIS ENDPOINT (POST)
-@app.route("/api/sentiment", methods=["POST"])
-def sentiment_route():
-    """Analyzes a product review sent as JSON: {"review": "Great product!"}"""
-    data = request.get_json(silent=True) or {}
-    review_text = data.get("review", "")
-
-    if not review_text or not str(review_text).strip():
-        return jsonify({"error": "Missing 'review' field in JSON body."}), 400
-
-    result = predict_sentiment(review_text, MODELS)
-    if "error" in result:
-        return jsonify(result), 400
-
-    return jsonify(result), 200
-
-
-# 5. CONTENT-BASED RECOMMENDATION ENDPOINT (GET)
-@app.route("/api/recommend/content/<product_id>", methods=["GET"])
-def content_recommend_route(product_id):
-    """Returns similar products for a given product_id."""
-    top_n = request.args.get("top_n", default=5, type=int)
-    result = get_content_recommendations(product_id, MODELS, top_n=top_n)
-
-    if "error" in result:
-        return jsonify(result), 404
-
-    return jsonify(result), 200
-
-
-# 6. COLLABORATIVE FILTERING ENDPOINT (GET)
-@app.route("/api/recommend/collaborative/<user_id>", methods=["GET"])
-def collaborative_recommend_route(user_id):
-    """Returns personalized KNN recommendations for a given user_id."""
-    top_n = request.args.get("top_n", default=5, type=int)
-    result = get_collaborative_recommendations(user_id, MODELS, top_n=top_n)
-
-    if "error" in result:
-        return jsonify(result), 404
-
-    return jsonify(result), 200
-
-
-# 7. HYBRID RECOMMENDATION ENDPOINT (POST)
-@app.route("/api/recommend/hybrid", methods=["POST"])
-def hybrid_recommend_route():
-    """
-    Combines user_id and/or product_id recommendations.
-    Expected JSON body:
-    {
-        "user_id": "AEZCMRIVEZ2SVRZQ67MNFQ3HEKJA",
-        "product_id": "0615638309",
-        "top_n": 5,
-        "cf_weight": 0.5
-    }
-    """
-    data = request.get_json(silent=True) or {}
-    user_id = data.get("user_id")
-    product_id = data.get("product_id")
-    top_n = int(data.get("top_n", 5))
-    cf_weight = float(data.get("cf_weight", 0.5))
-
-    result = get_hybrid_recommendations(
-        user_id=user_id,
-        product_id=product_id,
-        models=MODELS,
-        top_n=top_n,
-        cf_weight=cf_weight,
-    )
-
-    if "error" in result:
-        return jsonify(result), 400
-
-    return jsonify(result), 200
-
-
-# 8. START THE SERVER
 if __name__ == "__main__":
-    # use_reloader=False prevents Flask from loading the 8.7 GB models twice into RAM
-    app.run(host="127.0.0.1", port=5000, debug=True, use_reloader=False)
+    app.run(host="127.0.0.1", port=5000, debug=True)
