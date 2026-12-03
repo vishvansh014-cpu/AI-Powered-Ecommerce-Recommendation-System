@@ -3,7 +3,7 @@ from flask_cors import CORS
 
 from model_loader import load_all_models
 from sentiment import predict_sentiment
-from content_recommender import get_content_recommendations
+from content_recommender import get_content_recommendations, get_product_details
 from collaborative_recommender import get_collaborative_recommendations
 from hybrid_recommender import get_hybrid_recommendations
 
@@ -28,6 +28,7 @@ def home():
         "endpoints": {
             "GET /": "API health check and endpoint list",
             "GET /api/sample-ids": "Fetch a valid sample user_id and product_id for testing",
+            "GET /api/product/<product_id>": "Fetch metadata for a single product_id",
             "POST /api/sentiment": "Predict review sentiment (JSON body: {'review': '...'})",
             "GET /api/recommend/content/<product_id>": "Content-based recommendations (?top_n=5)",
             "GET /api/recommend/collaborative/<user_id>": "Collaborative filtering recommendations (?top_n=5)",
@@ -55,6 +56,21 @@ def sample_ids():
         "sample_product_ids": sample_products,
         "sample_user_ids": sample_users,
     })
+
+
+# 3B. SINGLE PRODUCT DETAILS ENDPOINT (GET)
+@app.route("/api/product/<product_id>", methods=["GET"])
+def product_details_route(product_id):
+    """Returns metadata (title, brand, category, price, rating, image) for a product_id."""
+    details = get_product_details(product_id)
+
+    if not details or "error" in details:
+        return jsonify({"error": f"Product ID '{product_id}' not found in catalog."}), 404
+
+    return jsonify({
+        "product_id": str(product_id),
+        **details
+    }), 200
 
 
 # 4. SENTIMENT ANALYSIS ENDPOINT (POST)

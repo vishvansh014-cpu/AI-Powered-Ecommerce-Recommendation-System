@@ -93,7 +93,7 @@ def get_content_recommendations(product_id, models, top_n=5):
         rec_product_id = content_product_ids[int(i)]
         score = round(float(sim_row[int(i)]), 4)
 
-        item_info = get_product_details(rec_product_id, models)
+        item_info = get_product_details(rec_product_id,)
         item_info["similarity_score"] = score
         recommendations.append(item_info)
 
