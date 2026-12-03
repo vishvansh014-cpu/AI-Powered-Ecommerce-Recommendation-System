@@ -16,6 +16,11 @@ CORS(app)
 artifacts = store.load_all()
 
 
+@app.route("/", methods=["GET"])
+def index():
+    return jsonify({"status": "ok", "message": "Home & Kitchen AI Backend Running"})
+
+
 @app.route("/api/health", methods=["GET"])
 def health():
     return jsonify({
