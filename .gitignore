@@ -23,3 +23,4 @@ venv/
 
 # Secrets
 .env
+saved_models/similarity_matrix.pkl
