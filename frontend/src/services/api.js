@@ -1,43 +1,61 @@
-const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:5000/api";
+import axios from 'axios';
 
-export async function checkHealth() {
-  const res = await fetch(`${API_BASE}/health`);
-  if (!res.ok) throw new Error("Backend unreachable");
-  return res.json();
-}
+const API_BASE_URL = 'http://127.0.0.1:5000';
 
-export async function fetchSampleUsers() {
-  const res = await fetch(`${API_BASE}/sample-users`);
-  return res.json();
-}
+const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  timeout: 15000,
+});
 
-export async function fetchProducts(query = "", limit = 24) {
-  const params = new URLSearchParams({ q: query, limit: String(limit) });
-  const res = await fetch(`${API_BASE}/products?${params}`);
-  return res.json();
-}
+export const fetchSampleIds = async () => {
+  const response = await apiClient.get('/api/sample-ids');
+  return response.data;
+};
 
-export async function analyzeSentiment(text) {
-  const res = await fetch(`${API_BASE}/sentiment`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
+export const fetchUserHistory = async (userId) => {
+  const response = await apiClient.get(`/api/user/${encodeURIComponent(userId)}/history`);
+  return response.data;
+};
+
+export const analyzeSentiment = async (reviewText) => {
+  const response = await apiClient.post('/api/sentiment', {
+    review: reviewText,
   });
-  return res.json();
-}
+  return response.data;
+};
 
-export async function fetchUserRecommendations(userId, mode = "hybrid", topN = 8) {
-  const params = new URLSearchParams({ mode, top_n: String(topN) });
-  const res = await fetch(
-    `${API_BASE}/recommend/user/${encodeURIComponent(userId)}?${params}`
+export const getContentRecommendations = async (productId, topN = 6) => {
+  const response = await apiClient.get(
+    `/api/recommend/content/${encodeURIComponent(productId)}`,
+    { params: { top_n: topN } }
   );
-  return res.json();
-}
+  return response.data;
+};
 
-export async function fetchSimilarProducts(productId, topN = 6) {
-  const params = new URLSearchParams({ top_n: String(topN) });
-  const res = await fetch(
-    `${API_BASE}/recommend/product/${encodeURIComponent(productId)}?${params}`
+export const getCollaborativeRecommendations = async (userId, topN = 6) => {
+  const response = await apiClient.get(
+    `/api/recommend/collaborative/${encodeURIComponent(userId)}`,
+    { params: { top_n: topN } }
   );
-  return res.json();
-}
+  return response.data;
+};
+
+export const getHybridRecommendations = async ({
+  userId,
+  productId,
+  interestQuery,
+  topN = 6,
+  cfWeight = 0.5,
+}) => {
+  const response = await apiClient.post('/api/recommend/hybrid', {
+    user_id: userId || null,
+    product_id: productId || null,
+    interest_query: interestQuery || null,
+    top_n: topN,
+    cf_weight: cfWeight,
+  });
+  return response.data;
+};
